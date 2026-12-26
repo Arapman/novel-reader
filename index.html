@@ -861,15 +861,34 @@
       } catch (e) {}
     });
   }
-  function loadLastFileIDB(cb) {
+  function clearLastFileIDB(cb) {
     openDB(function (db) {
-      if (!db) { cb(null); return; }
+      if (!db) { if (cb) cb(); return; }
+      try {
+        var tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).delete("lastFile");
+        tx.oncomplete = function () { if (cb) cb(); };
+        tx.onerror = function () { if (cb) cb(); };
+      } catch (e) { if (cb) cb(); }
+    });
+  }
+  function loadLastFileIDB(cb) {
+    var done = false;
+    function finish(val) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      cb(val);
+    }
+    var timer = setTimeout(function () { finish(null); }, 1500);
+    openDB(function (db) {
+      if (!db) { finish(null); return; }
       try {
         var tx = db.transaction(IDB_STORE, "readonly");
         var req = tx.objectStore(IDB_STORE).get("lastFile");
-        req.onsuccess = function () { cb(req.result || null); };
-        req.onerror = function () { cb(null); };
-      } catch (e) { cb(null); }
+        req.onsuccess = function () { finish(req.result || null); };
+        req.onerror = function () { finish(null); };
+      } catch (e) { finish(null); }
     });
   }
 
@@ -1018,24 +1037,40 @@
     var normalized = String(text || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
     var lines = normalized.split("\n");
     var chReg = /^(제\s*\d+\s*[화장편부권회]|Chapter\s*\d+|EP\.?\s*\d+|\d+\s*[화장편]\b|프롤로그|에필로그|외전)/i;
+    var MAX_CH_CHARS = 15000;
     var chapters = [];
     var curTitle = "본문 1";
     var curBuf = [];
+    var curChars = 0;
+    var partIdx = 1;
+
+    function pushChunk(title, buf) {
+      chapters.push({ title: title, lines: buf });
+    }
 
     for (var i = 0; i < lines.length; i++) {
       var ln = lines[i].trim();
       if (ln.length > 0 && ln.length <= 50 && chReg.test(ln)) {
         if (curBuf.length > 0) {
-          chapters.push({ title: curTitle, lines: curBuf });
+          pushChunk(curTitle, curBuf);
           curBuf = [];
+          curChars = 0;
         }
         curTitle = ln;
+        partIdx = 1;
       } else {
         curBuf.push(lines[i]);
+        curChars += lines[i].length + 1;
+        if (curChars >= MAX_CH_CHARS) {
+          pushChunk(partIdx === 1 ? curTitle : (curTitle + " (" + partIdx + ")"), curBuf);
+          curBuf = [];
+          curChars = 0;
+          partIdx++;
+        }
       }
     }
     if (curBuf.length > 0 || chapters.length === 0) {
-      chapters.push({ title: curTitle, lines: curBuf });
+      pushChunk(partIdx === 1 ? curTitle : (curTitle + " (" + partIdx + ")"), curBuf);
     }
     return chapters;
   }
@@ -1370,7 +1405,7 @@
       '<div class="file-sheet-layout">' +
         '<div>' +
           '<div class="sec-title">새 텍스트 불러오기</div>' +
-          '<button class="primary-btn" id="btn-pick-file" type="button">TXT 파일 선택하기</button>' +
+          '<button class="primary-btn" id="btn-pick-file" type="button">TXT 파일 선택하기</button><button class="secondary-btn" id="btn-clear-idb" type="button">저장된 이전 파일 비우기</button>' +
           installBtnHtml +
           '<div class="card-box">' +
             '<div style="font-size:10px;color:#9b9484;margin-bottom:4px;">현재 열린 파일</div>' +
@@ -1389,6 +1424,17 @@
     on("btn-pick-file", "click", function () {
       var fi = byId("file-input");
       if (fi) fi.click();
+    });
+    on("btn-clear-idb", "click", function () {
+      clearLastFileIDB(function () {
+        state.fileName = "기본샘플_리오넬.txt";
+        state.rawBuffer = null;
+        state.rawText = SAMPLE_TEXT;
+        state.chapters = parseChapters(state.rawText);
+        renderChapter(0, 0);
+        showToast("저장된 파일 기록을 비웠습니다");
+        renderSheet("file");
+      });
     });
 
     on("btn-pwa-install", "click", function () {
@@ -1946,26 +1992,38 @@
     updateFullscreenUI();
     registerSW();
 
+    function loadSampleFallback() {
+      state.fileName = "기본샘플_리오넬.txt";
+      state.rawBuffer = null;
+      state.rawText = SAMPLE_TEXT;
+      state.chapters = parseChapters(state.rawText);
+      var savedSample = getSavedPosition(state.fileName);
+      renderChapter(savedSample ? (savedSample.chapterIdx || 0) : 0, savedSample ? (savedSample.pageIdx || 0) : 0);
+    }
+
     loadLastFileIDB(function (rec) {
-      if (rec && rec.buffer && rec.name) {
-        state.fileName = rec.name;
-        state.rawBuffer = rec.buffer;
-        state.rawText = decodeBuffer(rec.buffer, state.settings.encoding);
-        state.chapters = parseChapters(state.rawText);
-        var saved = getSavedPosition(rec.name);
-        if (saved) {
-          renderChapter(saved.chapterIdx || 0, saved.pageIdx || 0);
-          if (!state.settings.pageMode && byId("reader-container")) {
-            byId("reader-container").scrollTop = saved.scrollTop || 0;
+      try {
+        if (rec && rec.buffer && rec.name) {
+          state.fileName = rec.name;
+          state.rawBuffer = rec.buffer;
+          state.rawText = decodeBuffer(rec.buffer, state.settings.encoding);
+          state.chapters = parseChapters(state.rawText);
+          var saved = getSavedPosition(rec.name);
+          if (saved) {
+            renderChapter(saved.chapterIdx || 0, saved.pageIdx || 0);
+            if (!state.settings.pageMode && byId("reader-container")) {
+              byId("reader-container").scrollTop = saved.scrollTop || 0;
+            }
+            return;
           }
+          renderChapter(0, 0);
           return;
         }
-        renderChapter(0, 0);
-      } else {
-        state.chapters = parseChapters(state.rawText);
-        var savedSample = getSavedPosition(state.fileName);
-        renderChapter(savedSample ? (savedSample.chapterIdx || 0) : 0, savedSample ? (savedSample.pageIdx || 0) : 0);
+      } catch (e) {
+        clearLastFileIDB();
+        showToast("이전 파일 복원 실패 - 기본 샘플로 전환");
       }
+      loadSampleFallback();
     });
   }
 
