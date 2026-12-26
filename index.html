@@ -210,16 +210,12 @@
     padding: 4px 10px;
     max-width: 100%;
   }
-  .search-hit {
-    background: rgba(255, 230, 140, 0.28);
-    border-radius: 3px;
-  }
 
   /* 1단계 플로팅 + 버튼 (우하단) */
   #floating-menu-fab {
     position: fixed;
     right: 14px;
-    bottom: 18px;
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
     width: 52px;
     height: 52px;
     border-radius: 50%;
@@ -262,12 +258,12 @@
     display: block;
   }
 
-  /* 좌하단 나란히 시트 (상단 ~45% 실시간 미리보기 유지) */
+  /* 좌하단 나란히 시트 */
   #bottom-sheet {
     position: fixed;
     left: 8px;
     right: 84px;
-    bottom: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
     height: 52vh;
     max-height: 54vh;
     display: none;
@@ -314,7 +310,7 @@
   #right-bottom-rail {
     position: fixed;
     right: 10px;
-    bottom: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
     width: 68px;
     max-height: calc(100vh - 44px);
     overflow-y: auto;
@@ -665,7 +661,7 @@
     background: #000000;
   }
 
-  /* 리스트 아이템 (목차/검색/책갈피) */
+  /* 리스트 아이템 */
   .list-item {
     padding: 9px 10px;
     border-radius: 9px;
@@ -774,10 +770,8 @@
 
 <input type="file" id="file-input" accept=".txt,text/plain" style="display:none">
 
-<!-- 1단계: 우하단 플로팅 + 버튼 -->
 <button id="floating-menu-fab" type="button" aria-label="메뉴 열기">+</button>
 
-<!-- 2단계: 우하단 세로 레일 + 좌하단 나란히 시트 -->
 <div id="bottom-menu-wrap">
   <div id="bottom-sheet">
     <div class="sheet-drag-zone" id="sheet-drag-zone"><div class="sheet-handle"></div></div>
@@ -812,7 +806,6 @@
 <div id="toast" class="toast"></div>
 
 <script>
-// 1단계 독립 오류 감지기
 (function () {
   function showErr(msg) {
     var b = document.getElementById("error-banner");
@@ -834,7 +827,6 @@
 (function () {
   "use strict";
 
-  // safeStorage (content://, file://, 사생활 보호 모드 폴백)
   var memStore = {};
   var safeStorage = {
     getItem: function (k) {
@@ -846,7 +838,6 @@
     }
   };
 
-  // IndexedDB: 마지막으로 연 TXT 파일 유지 (PWA 재실행 시 자동 복원)
   var IDB_NAME = "NovelReaderPWADB";
   var IDB_STORE = "files";
   function openDB(cb) {
@@ -916,15 +907,15 @@
     bgRgb: [0, 0, 0],
     bubbleRgb: [34, 34, 42],
     bubbleAlpha: 92,
-    bubbleStyle: "fill",     // fill | outline | off
-    bubbleAlign: "left",     // left | alt | quote
+    bubbleStyle: "fill",
+    bubbleAlign: "left",
     pageMode: true,
     pageAnim: true,
     preventSelect: true,
     showStatusBar: true,
     brightnessSync: true,
     brightness: 100,
-    encoding: "auto"         // auto | utf-8 | euc-kr
+    encoding: "auto"
   };
 
   var state = {
@@ -940,10 +931,10 @@
     cachedLinePx: 31,
     fabVisible: false,
     menuOpen: false,
-    activeTab: null,        // file | nav | view | settings | null
-    navSubTab: "toc",       // toc | search | bookmark
-    viewSubTab: "font",     // font | color
-    colorTarget: "fg",      // fg | bg | bubble
+    activeTab: null,
+    navSubTab: "toc",
+    viewSubTab: "font",
+    colorTarget: "fg",
     searchQuery: "",
     searchResults: [],
     bookmarks: [],
@@ -993,7 +984,6 @@
     safeStorage.setItem(BOOKMARK_KEY, JSON.stringify(state.bookmarks));
   }
 
-  // 위치 저장 1000ms 디바운스 + 즉시 flush
   var savePosTimer = null;
   function flushPosition() {
     clearTimeout(savePosTimer);
@@ -1024,7 +1014,6 @@
     } catch (e) { return null; }
   }
 
-  // 챕터 파싱
   function parseChapters(text) {
     var normalized = String(text || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
     var lines = normalized.split("\n");
@@ -1060,7 +1049,6 @@
       try { return new TextDecoder("euc-kr", { fatal: false }).decode(bytes); }
       catch (e) { return new TextDecoder("utf-8", { fatal: false }).decode(bytes); }
     }
-    // auto
     try {
       return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch (e) {
@@ -1099,7 +1087,6 @@
       rc.classList.add("align-" + s.bubbleAlign);
     }
 
-    // 밝기 UI 동기화
     var brOv = byId("brightness-overlay");
     if (brOv) brOv.style.opacity = s.brightnessSync ? "0" : String(Math.max(0, (100 - s.brightness) / 100));
     var brLbl = byId("label-brightness");
@@ -1132,7 +1119,6 @@
     }
   }
 
-  // 단락(페이지) 모드: 줄 높이 정수배 고정 + CSS 다단 컬럼 레이아웃 캐싱 (넘김 시 재계산 0)
   function computePageLayout(resetToFirst) {
     var s = state.settings;
     if (!s.pageMode) return;
@@ -1163,7 +1149,6 @@
     content.style.columnWidth = colW + "px";
     content.style.columnGap = gap + "px";
 
-    // 강제 1회 측정 후 캐싱
     var sw = content.scrollWidth;
     var total = Math.max(1, Math.round((sw + gap) / state.cachedPageStride));
     state.cachedTotalPages = total;
@@ -1296,7 +1281,6 @@
     if (pf) pf.style.width = pct + "%";
   }
 
-  // 전체화면
   function isFullscreenActive() {
     return !!(document.fullscreenElement || document.webkitFullscreenElement);
   }
@@ -1320,7 +1304,6 @@
     }
   }
 
-  // 메뉴 상태 제어
   function setFabVisible(v) {
     state.fabVisible = !!v;
     var fab = byId("floating-menu-fab");
@@ -1358,7 +1341,6 @@
     }
   }
 
-  // 시트 렌더링
   function renderSheet(tab) {
     var body = byId("sheet-body");
     var pin = byId("sheet-pin");
@@ -1769,8 +1751,7 @@
     return escapeHtml(str).replace(/"/g, "&quot;");
   }
 
-  // 본문 탭 / 스와이프 (즉시 반응 + 마우스 중복 방지)
-  var lastTouchEndTime = 0;
+  var lastSwipeTime = 0;
   function handleReaderTap(clientX) {
     if (state.menuOpen) {
       closeMenu();
@@ -1782,12 +1763,12 @@
     }
     var w = window.innerWidth || 360;
     var ratio = clientX / w;
-    if (ratio >= 0.35 && ratio <= 0.65) {
+    if (ratio >= 0.32 && ratio <= 0.68) {
       setFabVisible(true);
       return;
     }
     if (state.settings.pageMode) {
-      if (ratio < 0.35) goPrevPage();
+      if (ratio < 0.32) goPrevPage();
       else goNextPage();
     }
   }
@@ -1795,32 +1776,30 @@
   function initEvents() {
     var rc = byId("reader-container");
     if (rc) {
-      var tsX = 0, tsY = 0, tsT = 0;
+      var tsX = 0, tsY = 0, tracking = false;
       rc.addEventListener("touchstart", function (e) {
         if (e.touches && e.touches.length === 1) {
           tsX = e.touches[0].clientX;
           tsY = e.touches[0].clientY;
-          tsT = Date.now();
+          tracking = true;
         }
       }, { passive: true });
 
       rc.addEventListener("touchend", function (e) {
-        if (!e.changedTouches || e.changedTouches.length !== 1) return;
-        lastTouchEndTime = Date.now();
+        if (!tracking || !e.changedTouches || e.changedTouches.length !== 1) return;
+        tracking = false;
         var dx = e.changedTouches[0].clientX - tsX;
         var dy = e.changedTouches[0].clientY - tsY;
-        var dt = lastTouchEndTime - tsT;
 
-        if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && dt < 300) {
-          handleReaderTap(e.changedTouches[0].clientX);
-        } else if (state.settings.pageMode && !state.menuOpen && Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        if (state.settings.pageMode && !state.menuOpen && Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          lastSwipeTime = Date.now();
           if (dx < 0) goNextPage();
           else goPrevPage();
         }
       }, { passive: true });
 
       rc.addEventListener("click", function (e) {
-        if (Date.now() - lastTouchEndTime < 450) return;
+        if (Date.now() - lastSwipeTime < 400) return;
         handleReaderTap(e.clientX);
       });
 
@@ -1831,7 +1810,6 @@
         }
       }, { passive: true });
 
-      // 드래그/선택 방지
       ["selectstart", "dragstart", "contextmenu"].forEach(function (evName) {
         rc.addEventListener(evName, function (e) {
           if (state.settings.preventSelect) e.preventDefault();
@@ -1839,19 +1817,16 @@
       });
     }
 
-    // 플로팅 + -> 우하단 세로 메뉴 오픈
     on("floating-menu-fab", "click", function (e) {
       e.stopPropagation();
       openMenu(null);
     });
 
-    // 레일 최하단 × -> 닫기
     on("btn-rail-close", "click", function (e) {
       e.stopPropagation();
       closeMenu();
     });
 
-    // 4칸 세로 독 전환
     document.querySelectorAll(".dock-btn").forEach(function (btn) {
       btn.addEventListener("click", function (e) {
         e.stopPropagation();
@@ -1865,7 +1840,6 @@
       });
     });
 
-    // 시트 핸들 드래그/탭 -> 시트만 닫기
     var dz = byId("sheet-drag-zone");
     if (dz) {
       var dragY = 0;
@@ -1884,7 +1858,6 @@
       });
     }
 
-    // 세로 퀵바: 전체화면 + 밝기
     on("btn-fullscreen-quick", "click", function (e) {
       e.stopPropagation();
       toggleFullscreen();
@@ -1910,7 +1883,6 @@
       applyTheme();
     });
 
-    // 파일 선택
     on("file-input", "change", function (e) {
       var file = e.target.files && e.target.files[0];
       if (!file) return;
@@ -1941,7 +1913,6 @@
       e.target.value = "";
     });
 
-    // 리사이즈 대응
     var resizeTimer = null;
     window.addEventListener("resize", function () {
       clearTimeout(resizeTimer);
@@ -1950,13 +1921,11 @@
       }, 120);
     });
 
-    // 백그라운드 전환/종료 시 위치 즉시 저장
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "hidden") flushPosition();
     });
     window.addEventListener("pagehide", flushPosition);
 
-    // PWA 설치 프롬프트 감지
     window.addEventListener("beforeinstallprompt", function (e) {
       e.preventDefault();
       state.deferredPrompt = e;
@@ -1964,7 +1933,6 @@
     });
   }
 
-  // Service Worker 등록 (HTTPS / localhost 환경에서만)
   function registerSW() {
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
       navigator.serviceWorker.register("./sw.js").catch(function () {});
@@ -1978,7 +1946,6 @@
     updateFullscreenUI();
     registerSW();
 
-    // IndexedDB에서 마지막으로 읽던 파일 복원 시도
     loadLastFileIDB(function (rec) {
       if (rec && rec.buffer && rec.name) {
         state.fileName = rec.name;
