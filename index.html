@@ -1,0 +1,2013 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<title>소설뷰어</title>
+<style>
+  :root {
+    --bg: #000000;
+    --fg: #FFE68C;
+    --bubble-bg: rgba(34, 34, 42, 0.92);
+    --bubble-border: rgba(255, 230, 140, 0.35);
+    --font-size: 18px;
+    --line-height: 1.75;
+    --para-gap: 12px;
+    --side-pad: 18px;
+    --font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-family);
+    overflow: hidden;
+    touch-action: manipulation;
+  }
+
+  body.prevent-select #reader-container,
+  body.prevent-select #status-bar,
+  body.prevent-select #floating-menu-fab,
+  body.prevent-select #right-bottom-rail,
+  body.prevent-select .sheet-header,
+  body.prevent-select .dock-btn,
+  body.prevent-select .step-btn,
+  body.prevent-select .seg-btn {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  #error-banner {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 9999;
+    background: #8f1d1d;
+    color: #fff;
+    font-size: 12px;
+    padding: 8px 12px;
+    word-break: break-all;
+  }
+
+  #brightness-overlay {
+    position: fixed;
+    inset: 0;
+    background: #000;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 900;
+  }
+
+  /* 상단 상태바 + 슬림 진행률 바 */
+  #status-bar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: 30px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: rgba(255, 230, 140, 0.72);
+    background: transparent;
+    z-index: 20;
+    pointer-events: none;
+  }
+  #status-bar.hidden { display: none; }
+  #status-title {
+    max-width: 66%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #status-info {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  #progress-track {
+    position: fixed;
+    top: 30px; left: 0; right: 0;
+    height: 2px;
+    background: rgba(255, 255, 255, 0.08);
+    z-index: 20;
+    pointer-events: none;
+  }
+  #status-bar.hidden + #progress-track { top: 0; }
+  #progress-fill {
+    height: 100%;
+    width: 0%;
+    background: #FFE68C;
+    transition: width 0.15s ease;
+  }
+
+  /* 본문 컨테이너 */
+  #reader-container {
+    position: fixed;
+    inset: 0;
+    padding-top: 36px;
+    padding-bottom: 16px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    background: var(--bg);
+    color: var(--fg);
+  }
+  #reader-container.no-status {
+    padding-top: 12px;
+  }
+
+  #reader-content {
+    padding: 0 var(--side-pad) 64px var(--side-pad);
+    font-size: var(--font-size);
+    line-height: var(--line-height);
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
+  /* 단락(페이지) 모드 - 줄 높이 정수배 고정 + CSS 다단 컬럼 */
+  #reader-container.page-mode {
+    overflow: hidden;
+    padding-bottom: 0;
+  }
+  #page-viewport {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    position: relative;
+  }
+  #reader-container.page-mode #reader-content {
+    padding: 0;
+    height: 100%;
+    column-fill: auto;
+    column-gap: 0;
+    will-change: transform;
+    transition: transform 0.22s cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+  #reader-container.page-mode.no-anim #reader-content {
+    transition: none !important;
+  }
+
+  .para {
+    margin: 0 0 var(--para-gap) 0;
+    text-indent: 0;
+  }
+  .para.chapter-head {
+    font-weight: 700;
+    font-size: 1.15em;
+    margin-bottom: calc(var(--para-gap) * 1.4);
+    color: var(--fg);
+  }
+  .para.dialogue {
+    border-radius: 12px;
+    padding: 6px 12px;
+    max-width: 92%;
+    break-inside: avoid;
+  }
+  .bubble-fill .para.dialogue {
+    background: var(--bubble-bg);
+    border: 1px solid var(--bubble-border);
+  }
+  .bubble-outline .para.dialogue {
+    background: transparent;
+    border: 1px solid var(--bubble-border);
+  }
+  .bubble-off .para.dialogue {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    max-width: 100%;
+  }
+  .align-left .para.dialogue {
+    margin-left: 0;
+    margin-right: auto;
+  }
+  .align-alt .para.dialogue.alt-right {
+    margin-left: auto;
+    margin-right: 0;
+  }
+  .align-quote .para.dialogue {
+    border: none !important;
+    border-left: 3px solid var(--bubble-border) !important;
+    border-radius: 0 8px 8px 0 !important;
+    padding: 4px 10px;
+    max-width: 100%;
+  }
+  .search-hit {
+    background: rgba(255, 230, 140, 0.28);
+    border-radius: 3px;
+  }
+
+  /* 1단계 플로팅 + 버튼 (우하단) */
+  #floating-menu-fab {
+    position: fixed;
+    right: 14px;
+    bottom: 18px;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background: rgba(18, 18, 22, 0.92);
+    border: 1.5px solid #FFE68C;
+    color: #FFE68C;
+    font-size: 28px;
+    font-weight: 400;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.72);
+    z-index: 60;
+    opacity: 0;
+    transform: scale(0.86);
+    pointer-events: none;
+    transition: opacity 0.16s ease, transform 0.16s ease;
+    cursor: pointer;
+  }
+  #floating-menu-fab.show {
+    opacity: 1;
+    transform: scale(1);
+    pointer-events: auto;
+  }
+  #floating-menu-fab:active {
+    transform: scale(0.92);
+    background: rgba(36, 32, 20, 0.96);
+  }
+
+  /* 2단계 우하단 세로 메뉴 래퍼 */
+  #bottom-menu-wrap {
+    position: fixed;
+    inset: 0;
+    z-index: 65;
+    display: none;
+    pointer-events: none;
+  }
+  #bottom-menu-wrap.open {
+    display: block;
+  }
+
+  /* 좌하단 나란히 시트 (상단 ~45% 실시간 미리보기 유지) */
+  #bottom-sheet {
+    position: fixed;
+    left: 8px;
+    right: 84px;
+    bottom: 14px;
+    height: 52vh;
+    max-height: 54vh;
+    display: none;
+    flex-direction: column;
+    background: #121215;
+    border: 1px solid #2e2e38;
+    border-radius: 16px;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.82);
+    color: #EAE3D5;
+    pointer-events: auto;
+    overflow: hidden;
+  }
+  #bottom-sheet.open {
+    display: flex;
+  }
+
+  .sheet-drag-zone {
+    padding: 9px 0 6px;
+    flex-shrink: 0;
+    cursor: grab;
+    touch-action: none;
+  }
+  .sheet-handle {
+    width: 38px;
+    height: 4px;
+    border-radius: 9999px;
+    background: #484854;
+    margin: 0 auto;
+  }
+  .sheet-scroll-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px 12px 12px 12px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .sheet-bottom-pin {
+    flex-shrink: 0;
+    padding: 8px 10px;
+    background: #16161b;
+    border-top: 1px solid #26262f;
+  }
+
+  /* 우하단 세로 메뉴 레일 */
+  #right-bottom-rail {
+    position: fixed;
+    right: 10px;
+    bottom: 14px;
+    width: 68px;
+    max-height: calc(100vh - 44px);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 5px;
+    background: rgba(14, 14, 18, 0.96);
+    border: 1px solid #2e2e38;
+    border-radius: 20px;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.85);
+    pointer-events: auto;
+    z-index: 66;
+  }
+
+  .rail-quick-group {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #262630;
+  }
+  .rail-mini-btn {
+    width: 100%;
+    padding: 6px 2px;
+    border-radius: 10px;
+    background: #1c1e26;
+    border: 1px solid #323644;
+    color: #d8d1c2;
+    font-size: 10px;
+    font-weight: 600;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    cursor: pointer;
+  }
+  .rail-mini-btn.active {
+    background: #FFE68C;
+    color: #000000;
+    border-color: #FFE68C;
+  }
+
+  .rail-br-box {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    background: #17171d;
+    border: 1px solid #2a2a34;
+    border-radius: 10px;
+    padding: 4px 3px;
+  }
+  .rail-br-step {
+    width: 100%;
+    height: 24px;
+    border-radius: 7px;
+    background: #23232c;
+    border: 1px solid #383846;
+    color: #FFE68C;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+  }
+  .rail-br-step:active { background: #343442; }
+  .rail-br-val {
+    font-size: 10px;
+    color: #d6ceb8;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+  }
+  .rail-sync-btn {
+    width: 100%;
+    padding: 4px 2px;
+    border-radius: 7px;
+    background: #1e1e26;
+    border: 1px solid #32323e;
+    color: #b5ae9e;
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .rail-sync-btn.active {
+    background: #2b271c;
+    border-color: #FFE68C;
+    color: #FFE68C;
+  }
+
+  #vertical-dock {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .dock-btn {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 7px 2px;
+    border-radius: 12px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: #b5ae9e;
+    font-size: 10px;
+    cursor: pointer;
+  }
+  .dock-btn.active {
+    color: #FFE68C;
+    background: #262218;
+    border-color: #6E5F38;
+    font-weight: 700;
+  }
+  .dock-icon {
+    font-size: 15px;
+    line-height: 1;
+  }
+
+  #btn-rail-close {
+    width: 44px;
+    height: 44px;
+    margin-top: 2px;
+    border-radius: 50%;
+    background: #22222a;
+    border: 1.5px solid #FFE68C;
+    color: #FFE68C;
+    font-size: 22px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  #btn-rail-close:active {
+    background: #363020;
+    transform: scale(0.94);
+  }
+
+  /* 공통 시트 컨트롤 */
+  .sec-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #FFE68C;
+    margin: 4px 0 8px;
+  }
+  .card-box {
+    background: #1a1a21;
+    border: 1px solid #2b2b36;
+    border-radius: 12px;
+    padding: 10px;
+    margin-bottom: 10px;
+  }
+  .primary-btn {
+    width: 100%;
+    padding: 11px 12px;
+    border-radius: 11px;
+    border: none;
+    background: #FFE68C;
+    color: #000000;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    margin-bottom: 8px;
+  }
+  .primary-btn:active { opacity: 0.85; }
+  .secondary-btn {
+    width: 100%;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1px solid #FFE68C;
+    background: #242117;
+    color: #FFE68C;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    margin-bottom: 8px;
+  }
+
+  /* 파일 시트 우하단 세로 인코딩 영역 */
+  .file-sheet-layout {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    justify-content: space-between;
+  }
+  .enc-vertical-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .enc-vertical-label {
+    font-size: 11px;
+    color: #9e988a;
+  }
+  .enc-btn {
+    width: 112px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid #323240;
+    background: #1c1c24;
+    color: #d6ceb8;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+    cursor: pointer;
+  }
+  .enc-btn.active {
+    background: #2b2619;
+    border-color: #FFE68C;
+    color: #FFE68C;
+  }
+
+  /* 세그먼트 탭 (하단 고정용) */
+  .seg-row {
+    display: flex;
+    gap: 6px;
+  }
+  .seg-btn {
+    flex: 1;
+    padding: 8px 6px;
+    border-radius: 10px;
+    border: 1px solid #2e2e3a;
+    background: #1d1d25;
+    color: #b5ae9e;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .seg-btn.active {
+    background: #2b2619;
+    border-color: #FFE68C;
+    color: #FFE68C;
+  }
+
+  /* 우측 몰아넣기 - / + 미세조절 행 */
+  .ctrl-group {
+    margin-bottom: 10px;
+  }
+  .ctrl-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #cfc7b5;
+    margin-bottom: 4px;
+  }
+  .ctrl-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ctrl-row input[type="range"] {
+    flex: 1;
+    min-width: 0;
+    accent-color: #FFE68C;
+    margin: 0;
+  }
+  .rgb-lbl {
+    width: 14px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #cfc7b5;
+    text-align: center;
+    flex-shrink: 0;
+  }
+  .rgb-val {
+    width: 28px;
+    font-size: 11px;
+    color: #FFE68C;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+  .step-btn {
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    flex-shrink: 0;
+    border-radius: 8px;
+    background: #22222a;
+    border: 1px solid #383844;
+    color: #FFE68C;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+  }
+  .step-btn:active { background: #363020; }
+
+  /* 토글 행 */
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 2px;
+    border-bottom: 1px solid #23232c;
+    font-size: 12px;
+    color: #e4dccb;
+  }
+  .toggle-row:last-child { border-bottom: none; }
+  .switch {
+    position: relative;
+    width: 42px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: #30303c;
+    transition: background 0.16s ease;
+    cursor: pointer;
+  }
+  .slider::before {
+    content: "";
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    left: 3px;
+    top: 3px;
+    border-radius: 50%;
+    background: #d8d1c2;
+    transition: transform 0.16s ease;
+  }
+  .switch input:checked + .slider { background: #FFE68C; }
+  .switch input:checked + .slider::before {
+    transform: translateX(18px);
+    background: #000000;
+  }
+
+  /* 리스트 아이템 (목차/검색/책갈피) */
+  .list-item {
+    padding: 9px 10px;
+    border-radius: 9px;
+    background: #1a1a22;
+    border: 1px solid #282834;
+    margin-bottom: 6px;
+    font-size: 12px;
+    color: #e6decd;
+    cursor: pointer;
+  }
+  .list-item.active {
+    border-color: #FFE68C;
+    color: #FFE68C;
+    background: #252116;
+  }
+  .list-sub {
+    font-size: 10px;
+    color: #9b9484;
+    margin-top: 2px;
+  }
+  .search-bar-row {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .search-input {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid #353544;
+    background: #111116;
+    color: #fff;
+    font-size: 12px;
+  }
+  .search-go {
+    padding: 0 12px;
+    border-radius: 9px;
+    border: none;
+    background: #FFE68C;
+    color: #000;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .preset-row {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .preset-chip {
+    flex: 1;
+    padding: 6px 4px;
+    border-radius: 8px;
+    border: 1px solid #323240;
+    font-size: 11px;
+    text-align: center;
+    cursor: pointer;
+  }
+  .select-box {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid #343442;
+    background: #1c1c24;
+    color: #EAE3D5;
+    font-size: 12px;
+    margin-bottom: 10px;
+  }
+
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 86px;
+    transform: translateX(-50%);
+    background: rgba(28, 28, 34, 0.94);
+    border: 1px solid #FFE68C;
+    color: #FFE68C;
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    z-index: 950;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body class="prevent-select">
+<div id="error-banner"></div>
+<div id="brightness-overlay"></div>
+
+<div id="status-bar">
+  <div id="status-title">기본샘플_리오넬.txt</div>
+  <div id="status-info">1 / 1 (0%)</div>
+</div>
+<div id="progress-track"><div id="progress-fill"></div></div>
+
+<div id="reader-container">
+  <div id="page-viewport">
+    <div id="reader-content"></div>
+  </div>
+</div>
+
+<input type="file" id="file-input" accept=".txt,text/plain" style="display:none">
+
+<!-- 1단계: 우하단 플로팅 + 버튼 -->
+<button id="floating-menu-fab" type="button" aria-label="메뉴 열기">+</button>
+
+<!-- 2단계: 우하단 세로 레일 + 좌하단 나란히 시트 -->
+<div id="bottom-menu-wrap">
+  <div id="bottom-sheet">
+    <div class="sheet-drag-zone" id="sheet-drag-zone"><div class="sheet-handle"></div></div>
+    <div class="sheet-scroll-body" id="sheet-body"></div>
+    <div class="sheet-bottom-pin" id="sheet-pin" style="display:none;"></div>
+  </div>
+
+  <div id="right-bottom-rail">
+    <div class="rail-quick-group">
+      <button class="rail-mini-btn" id="btn-fullscreen-quick" type="button">
+        <span>⛶</span><span id="label-fullscreen-quick">전체</span>
+      </button>
+      <div class="rail-br-box">
+        <button class="rail-br-step" id="btn-br-up" type="button">+</button>
+        <div class="rail-br-val" id="label-brightness">연동</div>
+        <button class="rail-br-step" id="btn-br-down" type="button">−</button>
+        <button class="rail-sync-btn active" id="btn-brightness-sync" type="button">연동</button>
+      </div>
+    </div>
+
+    <div id="vertical-dock">
+      <button class="dock-btn" data-tab="file" type="button"><span class="dock-icon">📁</span><span>파일</span></button>
+      <button class="dock-btn" data-tab="nav" type="button"><span class="dock-icon">📑</span><span>목차/검색</span></button>
+      <button class="dock-btn" data-tab="view" type="button"><span class="dock-icon">🎨</span><span>보기/색상</span></button>
+      <button class="dock-btn" data-tab="settings" type="button"><span class="dock-icon">⚙️</span><span>기능설정</span></button>
+    </div>
+
+    <button id="btn-rail-close" type="button" aria-label="메뉴 닫기">×</button>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+// 1단계 독립 오류 감지기
+(function () {
+  function showErr(msg) {
+    var b = document.getElementById("error-banner");
+    if (b) {
+      b.style.display = "block";
+      b.textContent = "[오류 감지] " + msg;
+    }
+  }
+  window.addEventListener("error", function (e) {
+    showErr((e.message || "Script Error") + " (줄: " + (e.lineno || 0) + ")");
+  });
+  window.addEventListener("unhandledrejection", function (e) {
+    showErr("Promise 오류: " + (e.reason && e.reason.message ? e.reason.message : String(e.reason)));
+  });
+})();
+</script>
+
+<script>
+(function () {
+  "use strict";
+
+  // safeStorage (content://, file://, 사생활 보호 모드 폴백)
+  var memStore = {};
+  var safeStorage = {
+    getItem: function (k) {
+      try { return window.localStorage.getItem(k); } catch (e) { return Object.prototype.hasOwnProperty.call(memStore, k) ? memStore[k] : null; }
+    },
+    setItem: function (k, v) {
+      memStore[k] = String(v);
+      try { window.localStorage.setItem(k, String(v)); } catch (e) {}
+    }
+  };
+
+  // IndexedDB: 마지막으로 연 TXT 파일 유지 (PWA 재실행 시 자동 복원)
+  var IDB_NAME = "NovelReaderPWADB";
+  var IDB_STORE = "files";
+  function openDB(cb) {
+    try {
+      if (!window.indexedDB) { cb(null); return; }
+      var req = window.indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = function (e) {
+        var db = e.target.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+      };
+      req.onsuccess = function (e) { cb(e.target.result); };
+      req.onerror = function () { cb(null); };
+    } catch (e) { cb(null); }
+  }
+  function saveLastFileIDB(record) {
+    openDB(function (db) {
+      if (!db) return;
+      try {
+        var tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).put(record, "lastFile");
+      } catch (e) {}
+    });
+  }
+  function loadLastFileIDB(cb) {
+    openDB(function (db) {
+      if (!db) { cb(null); return; }
+      try {
+        var tx = db.transaction(IDB_STORE, "readonly");
+        var req = tx.objectStore(IDB_STORE).get("lastFile");
+        req.onsuccess = function () { cb(req.result || null); };
+        req.onerror = function () { cb(null); };
+      } catch (e) { cb(null); }
+    });
+  }
+
+  var SETTINGS_KEY = "nr_pwa_settings_v1";
+  var POS_KEY = "nr_pwa_pos_v1";
+  var BOOKMARK_KEY = "nr_pwa_bookmarks_v1";
+
+  var SAMPLE_TEXT =
+    "제1화. 검은 밤의 시작\n\n" +
+    "비 내리는 밤이었다. 창밖으로 흐르는 빗줄기가 가로등 불빛을 받아 어둡게 번져 나갔다.\n\n" +
+    "\"정말 이 길로 가는 게 맞는 겁니까?\"\n\n" +
+    "리오넬이 젖은 망토를 여미며 나직하게 물었다. 그의 시선은 안개 너머 희미하게 솟아 있는 첨탑을 향해 있었다.\n\n" +
+    "\"선택지는 처음부터 없었어. 돌아갈 다리는 이미 끊어졌으니까.\"\n\n" +
+    "앞장서던 사내가 발걸음을 멈추고 뒤를 돌아보았다. 어둠 속에서도 또렷하게 빛나는 눈동자였다.\n\n" +
+    "골목 끝자락에서 차가운 바람이 불어왔다. 두 사람은 더 이상 말을 섞지 않고 침묵 속에서 돌계단을 밟아 올라갔다.\n\n" +
+    "계단 위에는 오래된 철문이 반쯤 열려 있었다. 녹슨 경첩이 바람에 흔들리며 낮고 길게 신음 소리를 냈다.\n\n" +
+    "\"조심해. 안쪽은 생각보다 훨씬 깊다.\"\n\n" +
+    "리오넬은 말없이 고개를 끄덕였다. 손끝에 닿은 검자루가 유난히 차갑게 느껴졌다.\n\n" +
+    "제2화. 안개 너머의 기록\n\n" +
+    "철문을 지나자 서늘한 공기와 함께 오래된 종이 냄새가 밀려왔다. 벽면 가득 들어찬 서가들이 천장 끝까지 이어져 있었다.\n\n" +
+    "\"여기가 기록 보관소인가요?\"\n\n" +
+    "\"그래. 아무도 찾지 못하도록 지워진 이름들이 모여 있는 곳이지.\"\n\n" +
+    "사내가 손가락을 튕기자 천장 모서리의 작은 등불들이 차례로 켜졌다. 부드러운 빛이 먼지 쌓인 바닥 위로 길게 떨어졌다.\n\n" +
+    "중앙 탁자 위에는 붉은 끈으로 묶인 얇은 수첩 하나가 놓여 있었다. 표지에는 익숙한 문장이 희미하게 남아 있었다.\n\n" +
+    "\"그걸 펼쳐 봐. 네가 찾던 답의 첫 줄이 거기 적혀 있을 테니까.\"\n\n" +
+    "리오넬은 잠시 숨을 고른 뒤, 천천히 매듭을 풀고 첫 페이지를 넘겼다.";
+
+  var defaultSettings = {
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif',
+    fontSize: 18,
+    lineHeight: 1.75,
+    paraGap: 12,
+    sidePad: 18,
+    fgRgb: [255, 230, 140],
+    bgRgb: [0, 0, 0],
+    bubbleRgb: [34, 34, 42],
+    bubbleAlpha: 92,
+    bubbleStyle: "fill",     // fill | outline | off
+    bubbleAlign: "left",     // left | alt | quote
+    pageMode: true,
+    pageAnim: true,
+    preventSelect: true,
+    showStatusBar: true,
+    brightnessSync: true,
+    brightness: 100,
+    encoding: "auto"         // auto | utf-8 | euc-kr
+  };
+
+  var state = {
+    settings: Object.assign({}, defaultSettings),
+    fileName: "기본샘플_리오넬.txt",
+    rawBuffer: null,
+    rawText: SAMPLE_TEXT,
+    chapters: [],
+    chapterIdx: 0,
+    pageIdx: 0,
+    cachedPageStride: 0,
+    cachedTotalPages: 1,
+    cachedLinePx: 31,
+    fabVisible: false,
+    menuOpen: false,
+    activeTab: null,        // file | nav | view | settings | null
+    navSubTab: "toc",       // toc | search | bookmark
+    viewSubTab: "font",     // font | color
+    colorTarget: "fg",      // fg | bg | bubble
+    searchQuery: "",
+    searchResults: [],
+    bookmarks: [],
+    deferredPrompt: null
+  };
+
+  function byId(id) { return document.getElementById(id); }
+  function on(id, ev, fn, opt) {
+    var el = byId(id);
+    if (el) el.addEventListener(ev, fn, opt || false);
+  }
+  function clamp(v, mn, mx) { return Math.max(mn, Math.min(mx, v)); }
+  function rgbStr(arr, a) {
+    if (typeof a === "number") return "rgba(" + arr[0] + "," + arr[1] + "," + arr[2] + "," + a + ")";
+    return "rgb(" + arr[0] + "," + arr[1] + "," + arr[2] + ")";
+  }
+
+  var toastTimer = null;
+  function showToast(msg) {
+    var t = byId("toast");
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove("show"); }, 1600);
+  }
+
+  function loadSettings() {
+    try {
+      var saved = safeStorage.getItem(SETTINGS_KEY);
+      if (saved) {
+        var parsed = JSON.parse(saved);
+        state.settings = Object.assign({}, defaultSettings, parsed);
+      }
+    } catch (e) {}
+    try {
+      var bm = safeStorage.getItem(BOOKMARK_KEY);
+      if (bm) state.bookmarks = JSON.parse(bm) || [];
+    } catch (e) {}
+  }
+
+  function saveSettings() {
+    safeStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+  }
+
+  function saveBookmarks() {
+    safeStorage.setItem(BOOKMARK_KEY, JSON.stringify(state.bookmarks));
+  }
+
+  // 위치 저장 1000ms 디바운스 + 즉시 flush
+  var savePosTimer = null;
+  function flushPosition() {
+    clearTimeout(savePosTimer);
+    savePosTimer = null;
+    try {
+      var allPos = {};
+      var prev = safeStorage.getItem(POS_KEY);
+      if (prev) allPos = JSON.parse(prev) || {};
+      var rc = byId("reader-container");
+      allPos[state.fileName] = {
+        chapterIdx: state.chapterIdx,
+        pageIdx: state.pageIdx,
+        scrollTop: rc ? rc.scrollTop : 0
+      };
+      safeStorage.setItem(POS_KEY, JSON.stringify(allPos));
+    } catch (e) {}
+  }
+  function scheduleSavePosition() {
+    clearTimeout(savePosTimer);
+    savePosTimer = setTimeout(flushPosition, 1000);
+  }
+  function getSavedPosition(fileName) {
+    try {
+      var prev = safeStorage.getItem(POS_KEY);
+      if (!prev) return null;
+      var allPos = JSON.parse(prev) || {};
+      return allPos[fileName] || null;
+    } catch (e) { return null; }
+  }
+
+  // 챕터 파싱
+  function parseChapters(text) {
+    var normalized = String(text || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    var lines = normalized.split("\n");
+    var chReg = /^(제\s*\d+\s*[화장편부권회]|Chapter\s*\d+|EP\.?\s*\d+|\d+\s*[화장편]\b|프롤로그|에필로그|외전)/i;
+    var chapters = [];
+    var curTitle = "본문 1";
+    var curBuf = [];
+
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i].trim();
+      if (ln.length > 0 && ln.length <= 50 && chReg.test(ln)) {
+        if (curBuf.length > 0) {
+          chapters.push({ title: curTitle, lines: curBuf });
+          curBuf = [];
+        }
+        curTitle = ln;
+      } else {
+        curBuf.push(lines[i]);
+      }
+    }
+    if (curBuf.length > 0 || chapters.length === 0) {
+      chapters.push({ title: curTitle, lines: curBuf });
+    }
+    return chapters;
+  }
+
+  function decodeBuffer(buffer, enc) {
+    var bytes = new Uint8Array(buffer);
+    if (enc === "utf-8") {
+      return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+    }
+    if (enc === "euc-kr") {
+      try { return new TextDecoder("euc-kr", { fatal: false }).decode(bytes); }
+      catch (e) { return new TextDecoder("utf-8", { fatal: false }).decode(bytes); }
+    }
+    // auto
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch (e) {
+      try { return new TextDecoder("euc-kr", { fatal: false }).decode(bytes); }
+      catch (e2) { return new TextDecoder("utf-8", { fatal: false }).decode(bytes); }
+    }
+  }
+
+  function applyTheme() {
+    var s = state.settings;
+    var root = document.documentElement;
+    root.style.setProperty("--bg", rgbStr(s.bgRgb));
+    root.style.setProperty("--fg", rgbStr(s.fgRgb));
+    root.style.setProperty("--bubble-bg", rgbStr(s.bubbleRgb, s.bubbleAlpha / 100));
+    root.style.setProperty("--bubble-border", rgbStr(s.fgRgb, 0.35));
+    root.style.setProperty("--font-size", s.fontSize + "px");
+    root.style.setProperty("--line-height", String(s.lineHeight));
+    root.style.setProperty("--para-gap", s.paraGap + "px");
+    root.style.setProperty("--side-pad", s.sidePad + "px");
+    root.style.setProperty("--font-family", s.fontFamily);
+
+    var metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute("content", rgbStr(s.bgRgb));
+
+    document.body.classList.toggle("prevent-select", !!s.preventSelect);
+
+    var rc = byId("reader-container");
+    var sb = byId("status-bar");
+    if (sb) sb.classList.toggle("hidden", !s.showStatusBar);
+    if (rc) {
+      rc.classList.toggle("no-status", !s.showStatusBar);
+      rc.classList.toggle("page-mode", !!s.pageMode);
+      rc.classList.toggle("no-anim", !s.pageAnim);
+      rc.classList.remove("bubble-fill", "bubble-outline", "bubble-off", "align-left", "align-alt", "align-quote");
+      rc.classList.add("bubble-" + s.bubbleStyle);
+      rc.classList.add("align-" + s.bubbleAlign);
+    }
+
+    // 밝기 UI 동기화
+    var brOv = byId("brightness-overlay");
+    if (brOv) brOv.style.opacity = s.brightnessSync ? "0" : String(Math.max(0, (100 - s.brightness) / 100));
+    var brLbl = byId("label-brightness");
+    if (brLbl) brLbl.textContent = s.brightnessSync ? "연동" : (s.brightness + "%");
+    var brSync = byId("btn-brightness-sync");
+    if (brSync) brSync.classList.toggle("active", !!s.brightnessSync);
+
+    saveSettings();
+    if (s.pageMode) {
+      computePageLayout(false);
+    } else {
+      resetScrollLayout();
+    }
+    updateStatusBar();
+  }
+
+  function resetScrollLayout() {
+    var vp = byId("page-viewport");
+    var content = byId("reader-content");
+    if (vp) {
+      vp.style.height = "";
+      vp.style.marginTop = "";
+    }
+    if (content) {
+      content.style.columnWidth = "";
+      content.style.columnGap = "";
+      content.style.width = "";
+      content.style.height = "";
+      content.style.transform = "";
+    }
+  }
+
+  // 단락(페이지) 모드: 줄 높이 정수배 고정 + CSS 다단 컬럼 레이아웃 캐싱 (넘김 시 재계산 0)
+  function computePageLayout(resetToFirst) {
+    var s = state.settings;
+    if (!s.pageMode) return;
+    var rc = byId("reader-container");
+    var vp = byId("page-viewport");
+    var content = byId("reader-content");
+    if (!rc || !vp || !content) return;
+
+    var topPad = s.showStatusBar ? 38 : 14;
+    var botPad = 14;
+    var availH = Math.max(120, window.innerHeight - topPad - botPad);
+    var linePx = Math.max(16, Math.round(s.fontSize * s.lineHeight));
+    state.cachedLinePx = linePx;
+
+    var snappedH = Math.max(linePx * 3, Math.floor(availH / linePx) * linePx);
+    var extraTop = Math.floor((availH - snappedH) / 2);
+
+    vp.style.height = snappedH + "px";
+    vp.style.marginTop = extraTop + "px";
+
+    var colW = Math.max(120, window.innerWidth - s.sidePad * 2);
+    var gap = s.sidePad * 2;
+    state.cachedPageStride = colW + gap;
+
+    content.style.height = snappedH + "px";
+    content.style.width = colW + "px";
+    content.style.marginLeft = s.sidePad + "px";
+    content.style.columnWidth = colW + "px";
+    content.style.columnGap = gap + "px";
+
+    // 강제 1회 측정 후 캐싱
+    var sw = content.scrollWidth;
+    var total = Math.max(1, Math.round((sw + gap) / state.cachedPageStride));
+    state.cachedTotalPages = total;
+
+    if (resetToFirst) {
+      state.pageIdx = 0;
+    } else {
+      state.pageIdx = clamp(state.pageIdx, 0, state.cachedTotalPages - 1);
+    }
+    applyPageTransform(false);
+  }
+
+  function applyPageTransform(allowAnim) {
+    var rc = byId("reader-container");
+    var content = byId("reader-content");
+    if (!content || !rc) return;
+    if (!allowAnim || !state.settings.pageAnim) {
+      rc.classList.add("no-anim");
+    } else {
+      rc.classList.remove("no-anim");
+    }
+    var tx = -(state.pageIdx * state.cachedPageStride);
+    content.style.transform = "translate3d(" + tx + "px, 0, 0)";
+    updateStatusBar();
+  }
+
+  function renderChapter(idx, targetPage) {
+    if (!state.chapters.length) return;
+    state.chapterIdx = clamp(idx, 0, state.chapters.length - 1);
+    var ch = state.chapters[state.chapterIdx];
+    var content = byId("reader-content");
+    if (!content) return;
+
+    var frag = document.createDocumentFragment();
+    var h = document.createElement("p");
+    h.className = "para chapter-head";
+    h.textContent = ch.title;
+    frag.appendChild(h);
+
+    var altToggle = false;
+    for (var i = 0; i < ch.lines.length; i++) {
+      var txt = ch.lines[i].trim();
+      if (!txt) continue;
+      var p = document.createElement("p");
+      var isDlg = /^["'“‘「『]/.test(txt);
+      if (isDlg) {
+        p.className = "para dialogue" + (altToggle ? " alt-right" : "");
+        altToggle = !altToggle;
+      } else {
+        p.className = "para";
+      }
+      p.textContent = txt;
+      frag.appendChild(p);
+    }
+
+    content.innerHTML = "";
+    content.appendChild(frag);
+
+    var rc = byId("reader-container");
+    if (state.settings.pageMode) {
+      computePageLayout(false);
+      if (targetPage === "last") {
+        state.pageIdx = Math.max(0, state.cachedTotalPages - 1);
+      } else if (typeof targetPage === "number") {
+        state.pageIdx = clamp(targetPage, 0, state.cachedTotalPages - 1);
+      } else {
+        state.pageIdx = 0;
+      }
+      applyPageTransform(false);
+    } else {
+      resetScrollLayout();
+      if (rc) rc.scrollTop = 0;
+      updateStatusBar();
+    }
+    scheduleSavePosition();
+  }
+
+  function goToPage(idx) {
+    if (!state.settings.pageMode) return;
+    state.pageIdx = clamp(idx, 0, state.cachedTotalPages - 1);
+    applyPageTransform(true);
+    scheduleSavePosition();
+  }
+
+  function goNextPage() {
+    if (!state.settings.pageMode) return;
+    if (state.pageIdx < state.cachedTotalPages - 1) {
+      goToPage(state.pageIdx + 1);
+    } else if (state.chapterIdx < state.chapters.length - 1) {
+      renderChapter(state.chapterIdx + 1, 0);
+      showToast("다음 화: " + state.chapters[state.chapterIdx].title);
+    } else {
+      showToast("마지막 페이지입니다");
+    }
+  }
+
+  function goPrevPage() {
+    if (!state.settings.pageMode) return;
+    if (state.pageIdx > 0) {
+      goToPage(state.pageIdx - 1);
+    } else if (state.chapterIdx > 0) {
+      renderChapter(state.chapterIdx - 1, "last");
+      showToast("이전 화: " + state.chapters[state.chapterIdx].title);
+    } else {
+      showToast("첫 페이지입니다");
+    }
+  }
+
+  function updateStatusBar() {
+    var st = byId("status-title");
+    var si = byId("status-info");
+    var pf = byId("progress-fill");
+    var ch = state.chapters[state.chapterIdx];
+    if (st) st.textContent = state.fileName + (ch ? " · " + ch.title : "");
+
+    var pct = 0;
+    if (state.settings.pageMode) {
+      var cur = state.pageIdx + 1;
+      var tot = state.cachedTotalPages;
+      pct = tot > 1 ? Math.round((state.pageIdx / (tot - 1)) * 100) : 100;
+      if (si) si.textContent = cur + " / " + tot + " (" + pct + "%)";
+    } else {
+      var rc = byId("reader-container");
+      if (rc) {
+        var maxS = Math.max(1, rc.scrollHeight - rc.clientHeight);
+        pct = clamp(Math.round((rc.scrollTop / maxS) * 100), 0, 100);
+      }
+      if (si) si.textContent = (state.chapterIdx + 1) + "/" + state.chapters.length + "화 (" + pct + "%)";
+    }
+    if (pf) pf.style.width = pct + "%";
+  }
+
+  // 전체화면
+  function isFullscreenActive() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+  function updateFullscreenUI() {
+    var btn = byId("btn-fullscreen-quick");
+    var lbl = byId("label-fullscreen-quick");
+    var act = isFullscreenActive();
+    if (lbl) lbl.textContent = act ? "해제" : "전체";
+    if (btn) btn.classList.toggle("active", act);
+  }
+  function toggleFullscreen() {
+    if (isFullscreenActive()) {
+      var ex = document.exitFullscreen || document.webkitExitFullscreen;
+      if (ex) ex.call(document);
+    } else {
+      var el = document.documentElement;
+      var req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (req) {
+        try { req.call(el); } catch (e) { showToast("전체화면 전환 불가"); }
+      }
+    }
+  }
+
+  // 메뉴 상태 제어
+  function setFabVisible(v) {
+    state.fabVisible = !!v;
+    var fab = byId("floating-menu-fab");
+    if (fab) fab.classList.toggle("show", state.fabVisible && !state.menuOpen);
+  }
+
+  function openMenu(tab) {
+    state.menuOpen = true;
+    state.fabVisible = false;
+    state.activeTab = tab || null;
+    syncMenuUI();
+  }
+
+  function closeMenu() {
+    state.menuOpen = false;
+    state.activeTab = null;
+    state.fabVisible = false;
+    syncMenuUI();
+  }
+
+  function syncMenuUI() {
+    var fab = byId("floating-menu-fab");
+    var wrap = byId("bottom-menu-wrap");
+    var sheet = byId("bottom-sheet");
+    if (fab) fab.classList.toggle("show", state.fabVisible && !state.menuOpen);
+    if (wrap) wrap.classList.toggle("open", state.menuOpen);
+    if (sheet) sheet.classList.toggle("open", state.menuOpen && !!state.activeTab);
+
+    document.querySelectorAll(".dock-btn").forEach(function (btn) {
+      btn.classList.toggle("active", btn.getAttribute("data-tab") === state.activeTab);
+    });
+
+    if (state.menuOpen && state.activeTab) {
+      renderSheet(state.activeTab);
+    }
+  }
+
+  // 시트 렌더링
+  function renderSheet(tab) {
+    var body = byId("sheet-body");
+    var pin = byId("sheet-pin");
+    if (!body || !pin) return;
+    body.innerHTML = "";
+    pin.innerHTML = "";
+    pin.style.display = "none";
+
+    if (tab === "file") {
+      renderFileSheet(body);
+    } else if (tab === "nav") {
+      renderNavSheet(body, pin);
+    } else if (tab === "view") {
+      renderViewSheet(body, pin);
+    } else if (tab === "settings") {
+      renderSettingsSheet(body);
+    }
+  }
+
+  function renderFileSheet(body) {
+    var enc = state.settings.encoding;
+    var installBtnHtml = state.deferredPrompt
+      ? '<button class="secondary-btn" id="btn-pwa-install" type="button">📲 홈 화면에 앱으로 설치</button>'
+      : '';
+
+    body.innerHTML =
+      '<div class="file-sheet-layout">' +
+        '<div>' +
+          '<div class="sec-title">새 텍스트 불러오기</div>' +
+          '<button class="primary-btn" id="btn-pick-file" type="button">TXT 파일 선택하기</button>' +
+          installBtnHtml +
+          '<div class="card-box">' +
+            '<div style="font-size:10px;color:#9b9484;margin-bottom:4px;">현재 열린 파일</div>' +
+            '<div style="font-size:13px;font-weight:700;color:#FFE68C;word-break:break-all;">' + escapeHtml(state.fileName) + '</div>' +
+            '<div style="font-size:11px;color:#b5ae9e;margin-top:4px;">인코딩: ' + enc.toUpperCase() + ' · 챕터 ' + state.chapters.length + '개</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="enc-vertical-wrap">' +
+          '<div class="enc-vertical-label">문자 인코딩</div>' +
+          '<button class="enc-btn' + (enc === "auto" ? " active" : "") + '" data-enc="auto" type="button">자동 감지</button>' +
+          '<button class="enc-btn' + (enc === "utf-8" ? " active" : "") + '" data-enc="utf-8" type="button">UTF-8</button>' +
+          '<button class="enc-btn' + (enc === "euc-kr" ? " active" : "") + '" data-enc="euc-kr" type="button">EUC-KR</button>' +
+        '</div>' +
+      '</div>';
+
+    on("btn-pick-file", "click", function () {
+      var fi = byId("file-input");
+      if (fi) fi.click();
+    });
+
+    on("btn-pwa-install", "click", function () {
+      if (!state.deferredPrompt) return;
+      state.deferredPrompt.prompt();
+      state.deferredPrompt.userChoice.then(function () {
+        state.deferredPrompt = null;
+        renderSheet("file");
+      });
+    });
+
+    body.querySelectorAll(".enc-btn").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var newEnc = b.getAttribute("data-enc");
+        state.settings.encoding = newEnc;
+        saveSettings();
+        if (state.rawBuffer) {
+          state.rawText = decodeBuffer(state.rawBuffer, newEnc);
+          state.chapters = parseChapters(state.rawText);
+          renderChapter(0, 0);
+          showToast("인코딩 변경: " + newEnc.toUpperCase());
+        } else {
+          showToast("인코딩 설정: " + newEnc.toUpperCase());
+        }
+        renderSheet("file");
+      });
+    });
+  }
+
+  function renderNavSheet(body, pin) {
+    pin.style.display = "block";
+    var sub = state.navSubTab;
+
+    var pinHtml = "";
+    if (sub === "search") {
+      pinHtml +=
+        '<div class="search-bar-row">' +
+          '<input class="search-input" id="input-search" type="text" placeholder="본문 검색어 입력..." value="' + escapeAttr(state.searchQuery) + '">' +
+          '<button class="search-go" id="btn-search-go" type="button">검색</button>' +
+        '</div>';
+    } else if (sub === "bookmark") {
+      pinHtml += '<button class="secondary-btn" id="btn-add-bm" type="button" style="margin-bottom:8px;">+ 현재 위치 책갈피 저장</button>';
+    }
+    pinHtml +=
+      '<div class="seg-row">' +
+        '<button class="seg-btn' + (sub === "toc" ? " active" : "") + '" data-sub="toc" type="button">목차</button>' +
+        '<button class="seg-btn' + (sub === "search" ? " active" : "") + '" data-sub="search" type="button">검색</button>' +
+        '<button class="seg-btn' + (sub === "bookmark" ? " active" : "") + '" data-sub="bookmark" type="button">책갈피</button>' +
+      '</div>';
+    pin.innerHTML = pinHtml;
+
+    pin.querySelectorAll(".seg-btn").forEach(function (b) {
+      b.addEventListener("click", function () {
+        state.navSubTab = b.getAttribute("data-sub");
+        renderSheet("nav");
+      });
+    });
+
+    if (sub === "toc") {
+      var html = '<div class="sec-title">목차 (' + state.chapters.length + '화)</div>';
+      for (var i = 0; i < state.chapters.length; i++) {
+        html += '<div class="list-item' + (i === state.chapterIdx ? " active" : "") + '" data-ch="' + i + '">' +
+          escapeHtml(state.chapters[i].title) + '</div>';
+      }
+      body.innerHTML = html;
+      body.querySelectorAll(".list-item").forEach(function (el) {
+        el.addEventListener("click", function () {
+          renderChapter(Number(el.getAttribute("data-ch")), 0);
+          closeMenu();
+        });
+      });
+    } else if (sub === "search") {
+      var runSearch = function () {
+        var inp = byId("input-search");
+        var q = inp ? inp.value.trim() : "";
+        state.searchQuery = q;
+        state.searchResults = [];
+        if (q) {
+          for (var c = 0; c < state.chapters.length; c++) {
+            var lines = state.chapters[c].lines;
+            for (var l = 0; l < lines.length; l++) {
+              if (lines[l].indexOf(q) !== -1) {
+                state.searchResults.push({ ch: c, title: state.chapters[c].title, snippet: lines[l].trim().slice(0, 60) });
+                if (state.searchResults.length >= 60) break;
+              }
+            }
+            if (state.searchResults.length >= 60) break;
+          }
+        }
+        renderSheet("nav");
+      };
+      on("btn-search-go", "click", runSearch);
+      var si = byId("input-search");
+      if (si) {
+        si.addEventListener("keydown", function (e) { if (e.key === "Enter") runSearch(); });
+      }
+      var sHtml = '<div class="sec-title">검색 결과 (' + state.searchResults.length + '건)</div>';
+      if (!state.searchQuery) {
+        sHtml += '<div class="list-sub">아래 검색창에 단어를 입력하세요.</div>';
+      } else if (!state.searchResults.length) {
+        sHtml += '<div class="list-sub">일치하는 결과가 없습니다.</div>';
+      } else {
+        for (var r = 0; r < state.searchResults.length; r++) {
+          var item = state.searchResults[r];
+          sHtml += '<div class="list-item" data-ch="' + item.ch + '">' +
+            '<div>' + escapeHtml(item.snippet) + '</div>' +
+            '<div class="list-sub">' + escapeHtml(item.title) + '</div>' +
+          '</div>';
+        }
+      }
+      body.innerHTML = sHtml;
+      body.querySelectorAll(".list-item").forEach(function (el) {
+        el.addEventListener("click", function () {
+          renderChapter(Number(el.getAttribute("data-ch")), 0);
+          closeMenu();
+        });
+      });
+    } else if (sub === "bookmark") {
+      on("btn-add-bm", "click", function () {
+        var ch = state.chapters[state.chapterIdx];
+        state.bookmarks.unshift({
+          fileName: state.fileName,
+          ch: state.chapterIdx,
+          page: state.pageIdx,
+          title: ch ? ch.title : "본문",
+          time: new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })
+        });
+        saveBookmarks();
+        showToast("책갈피 저장됨");
+        renderSheet("nav");
+      });
+
+      var bms = state.bookmarks.filter(function (x) { return x.fileName === state.fileName; });
+      var bHtml = '<div class="sec-title">책갈피 (' + bms.length + '개)</div>';
+      if (!bms.length) {
+        bHtml += '<div class="list-sub">저장된 책갈피가 없습니다.</div>';
+      } else {
+        for (var b = 0; b < bms.length; b++) {
+          bHtml += '<div class="list-item" data-ch="' + bms[b].ch + '" data-pg="' + bms[b].page + '">' +
+            '<div>' + escapeHtml(bms[b].title) + ' · ' + (bms[b].page + 1) + 'p</div>' +
+            '<div class="list-sub">' + escapeHtml(bms[b].time) + '</div>' +
+          '</div>';
+        }
+      }
+      body.innerHTML = bHtml;
+      body.querySelectorAll(".list-item").forEach(function (el) {
+        el.addEventListener("click", function () {
+          renderChapter(Number(el.getAttribute("data-ch")), Number(el.getAttribute("data-pg")));
+          closeMenu();
+        });
+      });
+    }
+  }
+
+  function makeStepSliderHtml(id, label, valText, min, max, step, val) {
+    return (
+      '<div class="ctrl-group">' +
+        '<div class="ctrl-head"><span>' + label + '</span><span id="val-' + id + '">' + valText + '</span></div>' +
+        '<div class="ctrl-row">' +
+          '<input type="range" id="rng-' + id + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + val + '">' +
+          '<button class="step-btn" id="dec-' + id + '" type="button">−</button>' +
+          '<button class="step-btn" id="inc-' + id + '" type="button">+</button>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function bindStepSlider(id, min, max, step, getter, setter, formatter) {
+    var rng = byId("rng-" + id);
+    var lbl = byId("val-" + id);
+    function update(v) {
+      var nv = clamp(Math.round(v * 100) / 100, min, max);
+      setter(nv);
+      if (rng) rng.value = nv;
+      if (lbl) lbl.textContent = formatter(nv);
+      applyTheme();
+    }
+    if (rng) rng.addEventListener("input", function () { update(Number(rng.value)); });
+    on("dec-" + id, "click", function () { update(getter() - step); });
+    on("inc-" + id, "click", function () { update(getter() + step); });
+  }
+
+  function renderViewSheet(body, pin) {
+    pin.style.display = "block";
+    var sub = state.viewSubTab;
+    pin.innerHTML =
+      '<div class="seg-row">' +
+        '<button class="seg-btn' + (sub === "font" ? " active" : "") + '" data-sub="font" type="button">글꼴/여백</button>' +
+        '<button class="seg-btn' + (sub === "color" ? " active" : "") + '" data-sub="color" type="button">색상/말풍선</button>' +
+      '</div>';
+    pin.querySelectorAll(".seg-btn").forEach(function (b) {
+      b.addEventListener("click", function () {
+        state.viewSubTab = b.getAttribute("data-sub");
+        renderSheet("view");
+      });
+    });
+
+    var s = state.settings;
+    if (sub === "font") {
+      body.innerHTML =
+        '<div class="sec-title">글꼴</div>' +
+        '<select class="select-box" id="sel-font">' +
+          '<option value=\'-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif\'>시스템 고딕 (기본)</option>' +
+          '<option value=\'"Noto Serif KR", "Batang", "AppleMyungjo", serif\'>명조체 (바탕)</option>' +
+          '<option value=\'monospace\'>고정폭 (Monospace)</option>' +
+        '</select>' +
+        makeStepSliderHtml("fsize", "글자 크기", s.fontSize + "px", 12, 32, 1, s.fontSize) +
+        makeStepSliderHtml("lh", "줄 간격", s.lineHeight.toFixed(2), 1.2, 2.5, 0.05, s.lineHeight) +
+        makeStepSliderHtml("pgap", "문단 간격", s.paraGap + "px", 0, 36, 1, s.paraGap) +
+        makeStepSliderHtml("spad", "좌우 여백", s.sidePad + "px", 4, 48, 1, s.sidePad);
+
+      var sel = byId("sel-font");
+      if (sel) {
+        sel.value = s.fontFamily;
+        sel.addEventListener("change", function () {
+          s.fontFamily = sel.value;
+          applyTheme();
+        });
+      }
+      bindStepSlider("fsize", 12, 32, 1, function () { return s.fontSize; }, function (v) { s.fontSize = v; }, function (v) { return v + "px"; });
+      bindStepSlider("lh", 1.2, 2.5, 0.05, function () { return s.lineHeight; }, function (v) { s.lineHeight = v; }, function (v) { return v.toFixed(2); });
+      bindStepSlider("pgap", 0, 36, 1, function () { return s.paraGap; }, function (v) { s.paraGap = v; }, function (v) { return v + "px"; });
+      bindStepSlider("spad", 4, 48, 1, function () { return s.sidePad; }, function (v) { s.sidePad = v; }, function (v) { return v + "px"; });
+    } else {
+      var tgt = state.colorTarget;
+      var arr = tgt === "fg" ? s.fgRgb : (tgt === "bg" ? s.bgRgb : s.bubbleRgb);
+
+      var rgbRows = ["R", "G", "B"].map(function (ch, idx) {
+        return (
+          '<div class="ctrl-row" style="margin-bottom:8px;">' +
+            '<span class="rgb-lbl">' + ch + '</span>' +
+            '<input type="range" id="rgb-rng-' + idx + '" min="0" max="255" step="1" value="' + arr[idx] + '">' +
+            '<span class="rgb-val" id="rgb-val-' + idx + '">' + arr[idx] + '</span>' +
+            '<button class="step-btn" id="rgb-dec-' + idx + '" type="button">−</button>' +
+            '<button class="step-btn" id="rgb-inc-' + idx + '" type="button">+</button>' +
+          '</div>'
+        );
+      }).join("");
+
+      var alphaHtml = tgt === "bubble"
+        ? makeStepSliderHtml("balpha", "말풍선 투명도", s.bubbleAlpha + "%", 0, 100, 5, s.bubbleAlpha)
+        : "";
+
+      body.innerHTML =
+        '<div class="preset-row">' +
+          '<button class="preset-chip" data-pre="oled" style="background:#000;color:#FFE68C;" type="button">OLED 블랙</button>' +
+          '<button class="preset-chip" data-pre="dark" style="background:#16171b;color:#dcd6c8;" type="button">다크 그레이</button>' +
+          '<button class="preset-chip" data-pre="paper" style="background:#f3ecd8;color:#2b261c;" type="button">미색 종이</button>' +
+        '</div>' +
+        '<div class="seg-row" style="margin-bottom:10px;">' +
+          '<button class="seg-btn' + (tgt === "fg" ? " active" : "") + '" data-ct="fg" type="button">글자색</button>' +
+          '<button class="seg-btn' + (tgt === "bg" ? " active" : "") + '" data-ct="bg" type="button">배경색</button>' +
+          '<button class="seg-btn' + (tgt === "bubble" ? " active" : "") + '" data-ct="bubble" type="button">말풍선</button>' +
+        '</div>' +
+        rgbRows +
+        alphaHtml;
+
+      body.querySelectorAll(".preset-chip").forEach(function (p) {
+        p.addEventListener("click", function () {
+          var k = p.getAttribute("data-pre");
+          if (k === "oled") { s.bgRgb = [0, 0, 0]; s.fgRgb = [255, 230, 140]; s.bubbleRgb = [34, 34, 42]; }
+          else if (k === "dark") { s.bgRgb = [22, 23, 27]; s.fgRgb = [220, 214, 200]; s.bubbleRgb = [38, 40, 48]; }
+          else { s.bgRgb = [243, 236, 216]; s.fgRgb = [43, 38, 28]; s.bubbleRgb = [232, 222, 198]; }
+          applyTheme();
+          renderSheet("view");
+        });
+      });
+
+      body.querySelectorAll("[data-ct]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          state.colorTarget = b.getAttribute("data-ct");
+          renderSheet("view");
+        });
+      });
+
+      [0, 1, 2].forEach(function (idx) {
+        var rng = byId("rgb-rng-" + idx);
+        var val = byId("rgb-val-" + idx);
+        function setChannel(v) {
+          var nv = clamp(Math.round(v), 0, 255);
+          arr[idx] = nv;
+          if (rng) rng.value = nv;
+          if (val) val.textContent = String(nv);
+          applyTheme();
+        }
+        if (rng) rng.addEventListener("input", function () { setChannel(Number(rng.value)); });
+        on("rgb-dec-" + idx, "click", function () { setChannel(arr[idx] - 1); });
+        on("rgb-inc-" + idx, "click", function () { setChannel(arr[idx] + 1); });
+      });
+
+      if (tgt === "bubble") {
+        bindStepSlider("balpha", 0, 100, 5, function () { return s.bubbleAlpha; }, function (v) { s.bubbleAlpha = v; }, function (v) { return v + "%"; });
+      }
+    }
+  }
+
+  function renderSettingsSheet(body) {
+    var s = state.settings;
+    body.innerHTML =
+      '<div class="sec-title">대사 · 꾸미기</div>' +
+      '<div class="card-box">' +
+        '<div style="font-size:11px;color:#b5ae9e;margin-bottom:6px;">말풍선 스타일</div>' +
+        '<div class="seg-row" style="margin-bottom:10px;">' +
+          '<button class="seg-btn' + (s.bubbleStyle === "fill" ? " active" : "") + '" data-bs="fill" type="button">채움형</button>' +
+          '<button class="seg-btn' + (s.bubbleStyle === "outline" ? " active" : "") + '" data-bs="outline" type="button">테두리형</button>' +
+          '<button class="seg-btn' + (s.bubbleStyle === "off" ? " active" : "") + '" data-bs="off" type="button">끄기</button>' +
+        '</div>' +
+        '<div style="font-size:11px;color:#b5ae9e;margin-bottom:6px;">대사 정렬</div>' +
+        '<div class="seg-row">' +
+          '<button class="seg-btn' + (s.bubbleAlign === "left" ? " active" : "") + '" data-ba="left" type="button">좌측 고정</button>' +
+          '<button class="seg-btn' + (s.bubbleAlign === "alt" ? " active" : "") + '" data-ba="alt" type="button">좌우 교대</button>' +
+          '<button class="seg-btn' + (s.bubbleAlign === "quote" ? " active" : "") + '" data-ba="quote" type="button">인용선</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="sec-title">읽기 · 조작</div>' +
+      '<div class="card-box">' +
+        '<div class="toggle-row"><span>단락(페이지) 모드</span><label class="switch"><input type="checkbox" id="tg-pagemode"' + (s.pageMode ? " checked" : "") + '><span class="slider"></span></label></div>' +
+        '<div class="toggle-row"><span>페이지 넘김 효과 (애니메이션)</span><label class="switch"><input type="checkbox" id="tg-pageanim"' + (s.pageAnim ? " checked" : "") + '><span class="slider"></span></label></div>' +
+        '<div class="toggle-row"><span>텍스트 드래그(선택) 방지</span><label class="switch"><input type="checkbox" id="tg-prevsel"' + (s.preventSelect ? " checked" : "") + '><span class="slider"></span></label></div>' +
+        '<div class="toggle-row"><span>상단 상태바 표시</span><label class="switch"><input type="checkbox" id="tg-status"' + (s.showStatusBar ? " checked" : "") + '><span class="slider"></span></label></div>' +
+      '</div>';
+
+    body.querySelectorAll("[data-bs]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        s.bubbleStyle = b.getAttribute("data-bs");
+        applyTheme();
+        renderSheet("settings");
+      });
+    });
+    body.querySelectorAll("[data-ba]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        s.bubbleAlign = b.getAttribute("data-ba");
+        applyTheme();
+        renderSheet("settings");
+      });
+    });
+    on("tg-pagemode", "change", function (e) {
+      s.pageMode = !!e.target.checked;
+      applyTheme();
+      renderChapter(state.chapterIdx, 0);
+    });
+    on("tg-pageanim", "change", function (e) {
+      s.pageAnim = !!e.target.checked;
+      applyTheme();
+    });
+    on("tg-prevsel", "change", function (e) {
+      s.preventSelect = !!e.target.checked;
+      applyTheme();
+    });
+    on("tg-status", "change", function (e) {
+      s.showStatusBar = !!e.target.checked;
+      applyTheme();
+    });
+  }
+
+  function escapeHtml(str) {
+    return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  function escapeAttr(str) {
+    return escapeHtml(str).replace(/"/g, "&quot;");
+  }
+
+  // 본문 탭 / 스와이프 (즉시 반응 + 마우스 중복 방지)
+  var lastTouchEndTime = 0;
+  function handleReaderTap(clientX) {
+    if (state.menuOpen) {
+      closeMenu();
+      return;
+    }
+    if (state.fabVisible) {
+      setFabVisible(false);
+      return;
+    }
+    var w = window.innerWidth || 360;
+    var ratio = clientX / w;
+    if (ratio >= 0.35 && ratio <= 0.65) {
+      setFabVisible(true);
+      return;
+    }
+    if (state.settings.pageMode) {
+      if (ratio < 0.35) goPrevPage();
+      else goNextPage();
+    }
+  }
+
+  function initEvents() {
+    var rc = byId("reader-container");
+    if (rc) {
+      var tsX = 0, tsY = 0, tsT = 0;
+      rc.addEventListener("touchstart", function (e) {
+        if (e.touches && e.touches.length === 1) {
+          tsX = e.touches[0].clientX;
+          tsY = e.touches[0].clientY;
+          tsT = Date.now();
+        }
+      }, { passive: true });
+
+      rc.addEventListener("touchend", function (e) {
+        if (!e.changedTouches || e.changedTouches.length !== 1) return;
+        lastTouchEndTime = Date.now();
+        var dx = e.changedTouches[0].clientX - tsX;
+        var dy = e.changedTouches[0].clientY - tsY;
+        var dt = lastTouchEndTime - tsT;
+
+        if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && dt < 300) {
+          handleReaderTap(e.changedTouches[0].clientX);
+        } else if (state.settings.pageMode && !state.menuOpen && Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          if (dx < 0) goNextPage();
+          else goPrevPage();
+        }
+      }, { passive: true });
+
+      rc.addEventListener("click", function (e) {
+        if (Date.now() - lastTouchEndTime < 450) return;
+        handleReaderTap(e.clientX);
+      });
+
+      rc.addEventListener("scroll", function () {
+        if (!state.settings.pageMode) {
+          updateStatusBar();
+          scheduleSavePosition();
+        }
+      }, { passive: true });
+
+      // 드래그/선택 방지
+      ["selectstart", "dragstart", "contextmenu"].forEach(function (evName) {
+        rc.addEventListener(evName, function (e) {
+          if (state.settings.preventSelect) e.preventDefault();
+        });
+      });
+    }
+
+    // 플로팅 + -> 우하단 세로 메뉴 오픈
+    on("floating-menu-fab", "click", function (e) {
+      e.stopPropagation();
+      openMenu(null);
+    });
+
+    // 레일 최하단 × -> 닫기
+    on("btn-rail-close", "click", function (e) {
+      e.stopPropagation();
+      closeMenu();
+    });
+
+    // 4칸 세로 독 전환
+    document.querySelectorAll(".dock-btn").forEach(function (btn) {
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var t = btn.getAttribute("data-tab");
+        if (state.activeTab === t) {
+          state.activeTab = null;
+          syncMenuUI();
+        } else {
+          openMenu(t);
+        }
+      });
+    });
+
+    // 시트 핸들 드래그/탭 -> 시트만 닫기
+    var dz = byId("sheet-drag-zone");
+    if (dz) {
+      var dragY = 0;
+      dz.addEventListener("touchstart", function (e) {
+        if (e.touches && e.touches.length === 1) dragY = e.touches[0].clientY;
+      }, { passive: true });
+      dz.addEventListener("touchend", function (e) {
+        if (e.changedTouches && e.changedTouches.length === 1 && e.changedTouches[0].clientY - dragY > 36) {
+          state.activeTab = null;
+          syncMenuUI();
+        }
+      }, { passive: true });
+      dz.addEventListener("click", function () {
+        state.activeTab = null;
+        syncMenuUI();
+      });
+    }
+
+    // 세로 퀵바: 전체화면 + 밝기
+    on("btn-fullscreen-quick", "click", function (e) {
+      e.stopPropagation();
+      toggleFullscreen();
+    });
+    document.addEventListener("fullscreenchange", updateFullscreenUI);
+    document.addEventListener("webkitfullscreenchange", updateFullscreenUI);
+
+    on("btn-br-up", "click", function (e) {
+      e.stopPropagation();
+      state.settings.brightnessSync = false;
+      state.settings.brightness = clamp(state.settings.brightness + 10, 25, 100);
+      applyTheme();
+    });
+    on("btn-br-down", "click", function (e) {
+      e.stopPropagation();
+      state.settings.brightnessSync = false;
+      state.settings.brightness = clamp(state.settings.brightness - 10, 25, 100);
+      applyTheme();
+    });
+    on("btn-brightness-sync", "click", function (e) {
+      e.stopPropagation();
+      state.settings.brightnessSync = !state.settings.brightnessSync;
+      applyTheme();
+    });
+
+    // 파일 선택
+    on("file-input", "change", function (e) {
+      var file = e.target.files && e.target.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function (ev) {
+        var buf = ev.target.result;
+        state.fileName = file.name;
+        state.rawBuffer = buf;
+        state.rawText = decodeBuffer(buf, state.settings.encoding);
+        state.chapters = parseChapters(state.rawText);
+
+        saveLastFileIDB({ name: file.name, buffer: buf });
+
+        var saved = getSavedPosition(file.name);
+        if (saved) {
+          renderChapter(saved.chapterIdx || 0, saved.pageIdx || 0);
+          if (!state.settings.pageMode && byId("reader-container")) {
+            byId("reader-container").scrollTop = saved.scrollTop || 0;
+          }
+          showToast("이전 위치에서 이어봅니다");
+        } else {
+          renderChapter(0, 0);
+          showToast(file.name + " 불러옴");
+        }
+        closeMenu();
+      };
+      reader.readAsArrayBuffer(file);
+      e.target.value = "";
+    });
+
+    // 리사이즈 대응
+    var resizeTimer = null;
+    window.addEventListener("resize", function () {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () {
+        if (state.settings.pageMode) computePageLayout(false);
+      }, 120);
+    });
+
+    // 백그라운드 전환/종료 시 위치 즉시 저장
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") flushPosition();
+    });
+    window.addEventListener("pagehide", flushPosition);
+
+    // PWA 설치 프롬프트 감지
+    window.addEventListener("beforeinstallprompt", function (e) {
+      e.preventDefault();
+      state.deferredPrompt = e;
+      if (state.menuOpen && state.activeTab === "file") renderSheet("file");
+    });
+  }
+
+  // Service Worker 등록 (HTTPS / localhost 환경에서만)
+  function registerSW() {
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+      navigator.serviceWorker.register("./sw.js").catch(function () {});
+    }
+  }
+
+  function init() {
+    loadSettings();
+    initEvents();
+    applyTheme();
+    updateFullscreenUI();
+    registerSW();
+
+    // IndexedDB에서 마지막으로 읽던 파일 복원 시도
+    loadLastFileIDB(function (rec) {
+      if (rec && rec.buffer && rec.name) {
+        state.fileName = rec.name;
+        state.rawBuffer = rec.buffer;
+        state.rawText = decodeBuffer(rec.buffer, state.settings.encoding);
+        state.chapters = parseChapters(state.rawText);
+        var saved = getSavedPosition(rec.name);
+        if (saved) {
+          renderChapter(saved.chapterIdx || 0, saved.pageIdx || 0);
+          if (!state.settings.pageMode && byId("reader-container")) {
+            byId("reader-container").scrollTop = saved.scrollTop || 0;
+          }
+          return;
+        }
+        renderChapter(0, 0);
+      } else {
+        state.chapters = parseChapters(state.rawText);
+        var savedSample = getSavedPosition(state.fileName);
+        renderChapter(savedSample ? (savedSample.chapterIdx || 0) : 0, savedSample ? (savedSample.pageIdx || 0) : 0);
+      }
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>
